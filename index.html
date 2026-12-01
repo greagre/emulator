@@ -2,244 +2,90 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
-<title>МК-61</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Эмулятор МК-61</title>
 <style>
-  :root {
-    --корпус: #353535;
-    --кнопка: #D0D0D0;
-    --тень: #707070;
-    --экран: #203830;
-    --цифра: #73FBDE;
-  }
-  * { box-sizing: border-box; }
-  html, body { height: 100%; }
-  body {
-    margin: 0; display: flex; align-items: center; justify-content: center;
-    background: #181818; color: #F0F0F0;
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .корпус {
-    width: min(100vw, 380px);
-    padding: 10px;
-    border: 3px outset #fff;
-    border-radius: 6px;
-    background: var(--корпус);
-  }
-  .шапка { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-  .марка { font-size: 14px; font-weight: 700; letter-spacing: .5px; }
-  .питание { font-size: 12px; padding: 5px 10px; border-radius: 6px; border: 1px solid #666; background: #2a2a2a; color: #ccc; }
-  .питание[data-вкл="1"] { background: #2f4a3f; border-color: #4a7a63; color: #a9e6cf; }
-  .индикатор {
-    display: flex; justify-content: center; gap: 1px;
-    padding: 6px 4px; margin-bottom: 10px;
-    background: var(--экран);
-    border: 1px solid #C0C0C0;
-    border-radius: 3px;
-    overflow: hidden;
-  }
-  .знакоместо {
-    width: 100%; height: 36px;
-    background: transparent; border: 0; outline: none;
-    color: var(--цифра);
-    font: oblique 24px/36px ui-monospace, "Courier New", monospace;
-    text-align: center;
-    padding: 0;
-  }
-  .знакоместо:focus { background: rgba(115, 251, 222, .08); }
-  .клавиши { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
-  .клавиша {
-    height: 44px;
-    border: 1px solid var(--тень);
-    border-radius: 5px;
-    background: var(--кнопка);
-    color: #3D4242;
-    font: 700 15px/1 ui-monospace, monospace;
-    box-shadow: 0 4px 0 var(--тень);
-    cursor: pointer;
-    touch-action: manipulation;
-  }
-  .клавиша:active, .клавиша[data-нажата="1"] {
-    transform: translateY(3px);
-    box-shadow: 0 1px 0 var(--тень);
-  }
-  .клавиша.служебная { background: #3A434B; color: #F8F8F8; box-shadow: 0 4px 0 #1A232B; }
-  .клавиша.жёлтая { background: #F1DF44; box-shadow: 0 4px 0 #B19F04; }
-  .клавиша.синяя { background: #5BC8EC; color: #F8F8F8; box-shadow: 0 4px 0 #389DBA; }
-  .клавиша.красная { background: #F03945; color: #F8F8F8; box-shadow: 0 4px 0 #B02935; }
-  .регистры {
-    display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px 10px;
-    margin-top: 10px; font: 12px/1.6 ui-monospace, monospace; color: #9aa3ad;
-  }
-  .регистры span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .отказ { color: #f87171; font-size: 13px; margin-top: 10px; white-space: pre-wrap; }
+  html, body { margin: 0; height: 100%; background: #111; color: #ddd;
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #рамка { position: fixed; inset: 0; width: 100%; height: 100%; border: 0;
+    background: #111; display: none; }
+  #состояние { position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 6px;
+    padding: 24px; text-align: center; }
+  #состояние small { display: block; margin-top: 10px; font-size: 12px;
+    line-height: 1.5; opacity: .65; word-break: break-word; }
 </style>
 </head>
 <body>
-<div class="корпус">
-  <div class="шапка">
-    <span class="марка">ЭЛЕКТРОНИКА МК&nbsp;61</span>
-    <button class="питание" id="питание" data-вкл="1">ВКЛ</button>
-  </div>
 
-  <div class="индикатор" id="индикатор"></div>
-  <div class="клавиши" id="клавиши"></div>
-  <div class="регистры" id="регистры"></div>
-  <div class="отказ" id="отказ" hidden></div>
-</div>
+<div id="состояние">Загружаю эмулятор…</div>
+<iframe id="рамка" title="Эмулятор МК-61"></iframe>
 
-<script src="core.js"></script>
-<script src="rom.js"></script>
 <script>
-(function () {
-  "use strict";
+/* Оригинальная страница эмулятора не дублируется и не пересобирается:
+   она получается как текст и открывается внутри рамки. Так клавиатура,
+   индикатор и схема ядра остаются ровно теми же, что в emulator.html. */
 
-  /* Матрица клавиатуры — координаты сняты из оригинального emulator.html,
-     атрибут data-кнопка="строка;столбец". Ни одна не придумана. */
-  var КЛАВИШИ = [
-    { надпись: "F",    x: 11, y: 9, вид: "жёлтая" },
-    { надпись: "→ШГ",  x: 7,  y: 9, вид: "служебная" },
-    { надпись: "←ШГ",  x: 9,  y: 9, вид: "служебная" },
-    { надпись: "В/О",  x: 4,  y: 9, вид: "служебная" },
-    { надпись: "С/П",  x: 2,  y: 9, вид: "служебная" },
+const ИСТОЧНИКИ = [
+	'./emulator.html',
+	'https://raw.githubusercontent.com/greagre/emulator/main/emulator.html',
+	'https://cdn.jsdelivr.net/gh/greagre/emulator@main/emulator.html'
+];
 
-    { надпись: "K",    x: 10, y: 9, вид: "синяя" },
-    { надпись: "П→X",  x: 8,  y: 9, вид: "служебная" },
-    { надпись: "X→П",  x: 6,  y: 9, вид: "служебная" },
-    { надпись: "БП",   x: 3,  y: 9, вид: "служебная" },
-    { надпись: "ПП",   x: 5,  y: 9, вид: "служебная" },
+const БАЗА = 'https://cdn.jsdelivr.net/gh/greagre/emulator@main/';
 
-    { надпись: "7",    x: 9,  y: 1 },
-    { надпись: "8",    x: 10, y: 1 },
-    { надпись: "9",    x: 11, y: 1 },
-    { надпись: "−",    x: 3,  y: 8 },
-    { надпись: "÷",    x: 5,  y: 8 },
+const состояние = document.getElementById('состояние');
+const рамка = document.getElementById('рамка');
 
-    { надпись: "4",    x: 6,  y: 1 },
-    { надпись: "5",    x: 7,  y: 1 },
-    { надпись: "6",    x: 8,  y: 1 },
-    { надпись: "+",    x: 2,  y: 8 },
-    { надпись: "×",    x: 4,  y: 8 },
+function сказать(что, подробности) {
+	состояние.innerHTML = что + (подробности && подробности.length
+		? '<small>' + подробности.join('<br>') + '</small>'
+		: '');
+	состояние.style.display = 'flex';
+	рамка.style.display = 'none';
+}
 
-    { надпись: "1",    x: 3,  y: 1 },
-    { надпись: "2",    x: 4,  y: 1 },
-    { надпись: "3",    x: 5,  y: 1 },
-    { надпись: "↔",    x: 6,  y: 8 },
-    { надпись: "В↑",   x: 11, y: 8 },
+(async () => {
+	const беды = [];
 
-    { надпись: "0",    x: 2,  y: 1 },
-    { надпись: ",",    x: 7,  y: 8 },
-    { надпись: "/−/",  x: 8,  y: 8 },
-    { надпись: "ВП",   x: 9,  y: 8 },
-    { надпись: "Сx",   x: 10, y: 8, вид: "красная" }
-  ];
+	for (const адрес of ИСТОЧНИКИ) {
+		try {
+			const ответ = await fetch(адрес, { cache: 'no-store' });
 
-  var ЗНАКОМЕСТ = 12;
-  var ТАКТОВ_НА_НАЖАТИЕ = 1;   // сколько шагов прокрутить после нажатия
+			if (!ответ.ok) {
+				беды.push(адрес + ' → HTTP ' + ответ.status);
+				continue;
+			}
 
-  var полеИндикатора = document.getElementById("индикатор");
-  var полеКлавиш = document.getElementById("клавиши");
-  var полеРегистров = document.getElementById("регистры");
-  var полеОтказа = document.getElementById("отказ");
-  var кнопкаПитания = document.getElementById("питание");
+			let текст = await ответ.text();
 
-  var мк = null;
-  var питание = true;
-  var знакоместа = [];
+			if (текст.length < 10000 || текст.indexOf('ПЗУ') === -1) {
+				беды.push(адрес + ' → не тот файл (' + текст.length + ' символов)');
+				continue;
+			}
 
-  function показатьОшибку(текст) {
-    полеОтказа.hidden = false;
-    полеОтказа.textContent = "Не запустилось: " + текст;
-  }
+			/* Если файл пришёл из сети, относительные пути внутри него
+			   (картинки, звуки) должны считаться от репозитория. */
+			if (!/<base\s/i.test(текст)) {
+				текст = текст.replace(/<head([^>]*)>/i, '<head$1><base href="' + БАЗА + '">');
+			}
 
-  function построитьИндикатор() {
-    for (var сч = 0; сч < ЗНАКОМЕСТ; сч++) {
-      var ячейка = document.createElement("input");
-      ячейка.type = "text";
-      ячейка.className = "знакоместо";
-      ячейка.readOnly = true;
-      ячейка.inputMode = "none";
-      полеИндикатора.appendChild(ячейка);
-      знакоместа.push(ячейка);
-    }
-  }
+			рамка.onload = () => {
+				состояние.style.display = 'none';
+				рамка.style.display = 'block';
+			};
 
-  function построитьКлавиатуру() {
-    КЛАВИШИ.forEach(function (клавиша) {
-      var кнопка = document.createElement("button");
-      кнопка.className = "клавиша" + (клавиша.вид ? " " + клавиша.вид : "");
-      кнопка.textContent = клавиша.надпись;
-      кнопка.dataset.x = клавиша.x;
-      кнопка.dataset.y = клавиша.y;
-      кнопка.addEventListener("click", function () { нажать(клавиша.x, клавиша.y, кнопка); });
-      полеКлавиш.appendChild(кнопка);
-    });
-  }
+			рамка.srcdoc = текст;
+			return;
+		}
+		catch (ошибка) {
+			беды.push(адрес + ' → ' + ошибка.message);
+		}
+	}
 
-  function нажать(x, y, кнопка) {
-    if (!мк || !питание) return;
-    try {
-      мк.Нажать(x, y);
-      for (var сч = 0; сч < ТАКТОВ_НА_НАЖАТИЕ; сч++) мк.Шаг();
-      обновить();
-      if (кнопка) {
-        кнопка.dataset.нажата = "1";
-        setTimeout(function () { delete кнопка.dataset.нажата; }, 90);
-      }
-    } catch (ошибка) {
-      показатьОшибку(ошибка.message);
-    }
-  }
-
-  function обновить() {
-    if (!мк) return;
-    var строка = String(мк.Индикатор());
-    var цифры = строка.replace(/\s+/g, "").split("");
-    // Индикатор заполняется справа, как в оригинале; знак минус и запятая остаются цифрами.
-    for (var сч = 0; сч < ЗНАКОМЕСТ; сч++) {
-      знакоместа[ЗНАКОМЕСТ - 1 - сч].value = цифры[цифры.length - 1 - сч] || "";
-    }
-    try {
-      var регистры = мк.Регистры();
-      var строки = [];
-      for (var н = 0; н < 15; н++) {
-        var знач = регистры && регистры.Р ? регистры.Р[н] : undefined;
-        строки.push("Р" + н.toString(16).toUpperCase() + ": " + (знач === undefined ? "—" : знач));
-      }
-      полеРегистров.innerHTML = строки.map(function (с) { return "<span>" + с + "</span>"; }).join("");
-    } catch (е) { /* регистры не критичны для работы */ }
-  }
-
-  кнопкаПитания.addEventListener("click", function () {
-    питание = !питание;
-    кнопкаПитания.dataset.вкл = питание ? "1" : "0";
-    кнопкаПитания.textContent = питание ? "ВКЛ" : "ВЫКЛ";
-    if (!питание) {
-      знакоместа.forEach(function (з) { з.value = ""; });
-    } else {
-      обновить();
-    }
-  });
-
-  async function запустить() {
-    построитьИндикатор();
-    построитьКлавиатуру();
-    if (typeof MK61 !== "function") { показатьОшибку("нет core.js"); return; }
-    if (typeof MK61ROM_загрузить !== "function") { показатьОшибку("нет rom.js"); return; }
-    try {
-      var rom = await MK61ROM_загрузить("emulator.html");
-      мк = new MK61(rom, { расширенный: true });
-      обновить();
-    } catch (ошибка) {
-      показатьОшибку(ошибка.message + "\n\nПЗУ берётся из emulator.html рядом. " +
-        "Откройте tools/extract-rom.html, соберите rom.js и положите его рядом — тогда файл-оригинал не нужен.");
-    }
-  }
-
-  запустить();
+	сказать('Не запустилось: не удалось получить emulator.html', беды);
 })();
 </script>
+
 </body>
 </html>

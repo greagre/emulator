@@ -8,7 +8,7 @@
   html, body { margin: 0; height: 100%; background: #111; color: #ddd;
     font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   #рамка { position: fixed; inset: 0; width: 100%; height: 100%; border: 0;
-    background: #111; visibility: hidden; }
+    background: #181818; visibility: hidden; }
   #состояние { position: fixed; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 6px;
     padding: 24px; text-align: center; }
@@ -22,23 +22,33 @@
 <iframe id="рамка" title="Эмулятор МК-61"></iframe>
 
 <script>
-/* Страница v3. См. копию в pmk61ext/emulator/index.html — они одинаковые. */
+/* Страница v4 — копия для репозитория emulator.
+   Оригинальный emulator.html берётся как текст и открывается внутри рамки:
+   клавиатура, индикатор и ядро остаются ровно теми же, что в исходном файле.
+
+   Вёрстка оригинала рассчитана на монитор: калькулятор в половину окна,
+   справа регистры и поле кода, а прокрутка запрещена. На телефоне это
+   обрезает кнопки по краю. Поэтому внутри рамки ставится свой слой стилей
+   и подбирается масштаб так, чтобы ряд из десяти кнопок влезал в экран. */
 
 (function () {
 	"use strict";
 
-	var ВЕРСИЯ = 3;
-	var КЛЮЧ = "mk61/html/v3";
+	var ВЕРСИЯ = 4;
+	var КЛЮЧ = "mk61/html/v4";
 	var ТАЙМАУТ = 25000;
-	var БАЗА = "https://cdn.jsdelivr.net/gh/greagre/emulator@main/";
+	/* Сколько места нужно ряду кнопок в исходной вёрстке:
+	   10 кнопок по 58px плюс рамки и отступы корпуса. */
+	var ШИРИНА_КОРПУСА = 640;
+
 	var ИСТОЧНИКИ = [
-		"./emulator.html",
-		"https://raw.githubusercontent.com/greagre/emulator/main/emulator.html",
-		"https://cdn.jsdelivr.net/gh/greagre/emulator@main/emulator.html"
+		"https://cdn.jsdelivr.net/gh/greagre/emulator@main/emulator.html",
+		"./emulator.html"
 	];
 
 	var состояние = document.getElementById("состояние");
 	var рамка = document.getElementById("рамка");
+	var подгонять = false;
 
 	function сказать(заголовок, строки) {
 		var html = заголовок;
@@ -54,23 +64,86 @@
 		рамка.style.visibility = "visible";
 	}
 
-	function подготовить(текст, откуда) {
-		if (/<base\s/i.test(текст)) return текст;
-		var база = откуда.indexOf("raw.githubusercontent") >= 0
-			? "https://raw.githubusercontent.com/greagre/emulator/main/"
-			: БАЗА;
-		return текст.replace(/<head([^>]*)>/i, "<head$1><base href=\"" + база + "\">");
+	/* Масштаб под ширину экрана: увеличиваем или уменьшаем так,
+	   чтобы документ рамки не вылезал по горизонтали. */
+	function подогнать() {
+		var d;
+		try { d = рамка.contentDocument; } catch (е) { return; }
+		if (!d || !d.documentElement) return;
+
+		var ширина = рамка.clientWidth || window.innerWidth;
+
+		/* Снять уменьшение по высоте, которое ставит сам оригинал. */
+		if (d.body) d.body.style.transform = "none";
+		var общий = d.getElementById("Общий_блок");
+		if (общий) общий.style.transform = "none";
+
+		var корень = d.documentElement;
+		var множитель = Math.min(1.6, ширина / ШИРИНА_КОРПУСА);
+		for (var шаг = 0; шаг < 12; шаг++) {
+			корень.style.zoom = множитель;
+			if (корень.scrollWidth * множитель <= ширина + 2) break;
+			множитель *= 0.93;
+		}
 	}
 
-	function открыть(текст, откуда) {
+	function раскладка() {
+		var d;
+		try { d = рамка.contentDocument; } catch (е) { return; }
+		if (!d || !d.documentElement) return;
+		if (d.getElementById("mk61-fit")) { подогнать(); return; }
+
+		var стиль = d.createElement("style");
+		стиль.id = "mk61-fit";
+		стиль.textContent = [
+			"html{overflow:auto!important;height:auto!important;min-height:100%!important}",
+			"body{overflow:auto!important;transform:none!important}",
+			"#Общий_блок{display:block!important;width:100%!important;height:auto!important;min-height:0!important;transform:none!important}",
+			"#Общая_таблица{display:block!important;width:100%!important;height:auto!important}",
+			"#Общая_таблица>tbody{display:block!important;width:100%!important}",
+			"#Общая_таблица tr{display:block!important;width:100%!important}",
+			"#Общая_таблица td{display:block!important;width:100%!important;box-sizing:border-box}",
+			"#Калькулятор{width:100%!important;margin:0 auto!important}",
+			"#Таблица_регистров{margin:10px auto!important}"
+		].join("\n");
+		(d.head || d.documentElement).appendChild(стиль);
+
+		подогнать();
+		if (!подгонять) {
+			подгонять = true;
+			window.addEventListener("resize", function () {
+				setTimeout(подогнать, 120);
+			});
+		}
+	}
+
+	/* Относительные пути внутри оригинала должны считаться от репозитория. */
+	function подготовить(текст) {
+		if (/<base\s/i.test(текст)) return текст;
+		return текст.replace(/<head([^>]*)>/i,
+			"<head$1><base href=\"https://cdn.jsdelivr.net/gh/greagre/emulator@main/\">");
+	}
+
+	function открыть(текст) {
 		var сработало = false;
 		рамка.onload = function () {
 			if (сработало) return;
 			сработало = true;
 			показать();
+			раскладка();
+			/* Оригинал достраивает разметку и меняет размер по load —
+			   поэтому подгоняем ещё пару раз. */
+			setTimeout(подогнать, 300);
+			setTimeout(подогнать, 1200);
 		};
-		рамка.srcdoc = подготовить(текст, откуда);
-		setTimeout(function () { if (!сработало) { сработало = true; показать(); } }, 4000);
+		рамка.srcdoc = подготовить(текст);
+		/* Некоторые сборки не присылают load для очень большого srcdoc. */
+		setTimeout(function () {
+			if (сработало) return;
+			сработало = true;
+			показать();
+			раскладка();
+		}, 4000);
 	}
 
 	async function взять(адрес) {
@@ -91,21 +164,23 @@
 	}
 
 	(async function () {
+		/* 1. Уже загруженная копия на устройстве — открывается мгновенно. */
 		try {
 			var кэш = localStorage.getItem(КЛЮЧ);
 			if (кэш && кэш.length > 10000) {
-				открыть(кэш, БАЗА);
+				открыть(кэш);
 				return;
 			}
 		}
-		catch (е) { }
+		catch (е) { /* режим без хранилища — просто грузим из сети */ }
 
+		/* 2. Первый раз — из сети, по очереди. */
 		var беды = [];
 		for (var сч = 0; сч < ИСТОЧНИКИ.length; сч++) {
 			try {
 				var текст = await взять(ИСТОЧНИКИ[сч]);
 				try { localStorage.setItem(КЛЮЧ, текст); } catch (е) { }
-				открыть(текст, ИСТОЧНИКИ[сч]);
+				открыть(текст);
 				return;
 			}
 			catch (ошибка) {

@@ -8,7 +8,7 @@
   html, body { margin: 0; height: 100%; background: #111; color: #ddd;
     font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
   #рамка { position: fixed; inset: 0; width: 100%; height: 100%; border: 0;
-    background: #111; display: none; }
+    background: #111; visibility: hidden; }
   #состояние { position: fixed; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 6px;
     padding: 24px; text-align: center; }
@@ -22,68 +22,99 @@
 <iframe id="рамка" title="Эмулятор МК-61"></iframe>
 
 <script>
-/* Оригинальная страница эмулятора не дублируется и не пересобирается:
-   она получается как текст и открывается внутри рамки. Так клавиатура,
-   индикатор и схема ядра остаются ровно теми же, что в emulator.html. */
+/* Страница v3. См. копию в pmk61ext/emulator/index.html — они одинаковые. */
 
-const ИСТОЧНИКИ = [
-	'./emulator.html',
-	'https://raw.githubusercontent.com/greagre/emulator/main/emulator.html',
-	'https://cdn.jsdelivr.net/gh/greagre/emulator@main/emulator.html'
-];
+(function () {
+	"use strict";
 
-const БАЗА = 'https://cdn.jsdelivr.net/gh/greagre/emulator@main/';
+	var ВЕРСИЯ = 3;
+	var КЛЮЧ = "mk61/html/v3";
+	var ТАЙМАУТ = 25000;
+	var БАЗА = "https://cdn.jsdelivr.net/gh/greagre/emulator@main/";
+	var ИСТОЧНИКИ = [
+		"./emulator.html",
+		"https://raw.githubusercontent.com/greagre/emulator/main/emulator.html",
+		"https://cdn.jsdelivr.net/gh/greagre/emulator@main/emulator.html"
+	];
 
-const состояние = document.getElementById('состояние');
-const рамка = document.getElementById('рамка');
+	var состояние = document.getElementById("состояние");
+	var рамка = document.getElementById("рамка");
 
-function сказать(что, подробности) {
-	состояние.innerHTML = что + (подробности && подробности.length
-		? '<small>' + подробности.join('<br>') + '</small>'
-		: '');
-	состояние.style.display = 'flex';
-	рамка.style.display = 'none';
-}
+	function сказать(заголовок, строки) {
+		var html = заголовок;
+		if (строки && строки.length) html += "<small>" + строки.join("<br>") + "</small>";
+		html += "<small>страница v" + ВЕРСИЯ + "</small>";
+		состояние.innerHTML = html;
+		состояние.style.display = "flex";
+		рамка.style.visibility = "hidden";
+	}
 
-(async () => {
-	const беды = [];
+	function показать() {
+		состояние.style.display = "none";
+		рамка.style.visibility = "visible";
+	}
 
-	for (const адрес of ИСТОЧНИКИ) {
+	function подготовить(текст, откуда) {
+		if (/<base\s/i.test(текст)) return текст;
+		var база = откуда.indexOf("raw.githubusercontent") >= 0
+			? "https://raw.githubusercontent.com/greagre/emulator/main/"
+			: БАЗА;
+		return текст.replace(/<head([^>]*)>/i, "<head$1><base href=\"" + база + "\">");
+	}
+
+	function открыть(текст, откуда) {
+		var сработало = false;
+		рамка.onload = function () {
+			if (сработало) return;
+			сработало = true;
+			показать();
+		};
+		рамка.srcdoc = подготовить(текст, откуда);
+		setTimeout(function () { if (!сработало) { сработало = true; показать(); } }, 4000);
+	}
+
+	async function взять(адрес) {
+		var управление = new AbortController();
+		var таймер = setTimeout(function () { управление.abort(); }, ТАЙМАУТ);
 		try {
-			const ответ = await fetch(адрес, { cache: 'no-store' });
-
-			if (!ответ.ok) {
-				беды.push(адрес + ' → HTTP ' + ответ.status);
-				continue;
+			var ответ = await fetch(адрес, { cache: "no-store", signal: управление.signal });
+			if (!ответ.ok) throw new Error("HTTP " + ответ.status);
+			var текст = await ответ.text();
+			if (текст.length < 10000 || текст.indexOf("ПЗУ") < 0) {
+				throw new Error("не тот файл (" + текст.length + " символов)");
 			}
-
-			let текст = await ответ.text();
-
-			if (текст.length < 10000 || текст.indexOf('ПЗУ') === -1) {
-				беды.push(адрес + ' → не тот файл (' + текст.length + ' символов)');
-				continue;
-			}
-
-			/* Если файл пришёл из сети, относительные пути внутри него
-			   (картинки, звуки) должны считаться от репозитория. */
-			if (!/<base\s/i.test(текст)) {
-				текст = текст.replace(/<head([^>]*)>/i, '<head$1><base href="' + БАЗА + '">');
-			}
-
-			рамка.onload = () => {
-				состояние.style.display = 'none';
-				рамка.style.display = 'block';
-			};
-
-			рамка.srcdoc = текст;
-			return;
+			return текст;
 		}
-		catch (ошибка) {
-			беды.push(адрес + ' → ' + ошибка.message);
+		finally {
+			clearTimeout(таймер);
 		}
 	}
 
-	сказать('Не запустилось: не удалось получить emulator.html', беды);
+	(async function () {
+		try {
+			var кэш = localStorage.getItem(КЛЮЧ);
+			if (кэш && кэш.length > 10000) {
+				открыть(кэш, БАЗА);
+				return;
+			}
+		}
+		catch (е) { }
+
+		var беды = [];
+		for (var сч = 0; сч < ИСТОЧНИКИ.length; сч++) {
+			try {
+				var текст = await взять(ИСТОЧНИКИ[сч]);
+				try { localStorage.setItem(КЛЮЧ, текст); } catch (е) { }
+				открыть(текст, ИСТОЧНИКИ[сч]);
+				return;
+			}
+			catch (ошибка) {
+				беды.push(ИСТОЧНИКИ[сч].replace("https://", "") + " → " + ошибка.message);
+			}
+		}
+
+		сказать("Не удалось загрузить emulator.html", беды);
+	})();
 })();
 </script>
 

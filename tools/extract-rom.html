@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Извлечение ПЗУ из emulator.html</title>
+<style>
+  body { margin: 0; padding: 16px; font: 15px/1.5 system-ui, sans-serif; background: #14161a; color: #e6e8ec; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  p { margin: 0 0 12px; color: #a3a9b5; }
+  input { width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 8px; border: 1px solid #2c313a; background: #1b1f26; color: #e6e8ec; font: inherit; margin-bottom: 10px; }
+  button { padding: 10px 14px; border-radius: 9px; border: 0; background: #3b82f6; color: #fff; font: inherit; font-weight: 600; margin-right: 8px; }
+  button:disabled { background: #2c313a; color: #6b7280; }
+  pre { margin-top: 14px; padding: 12px; border-radius: 9px; background: #1b1f26; border: 1px solid #2c313a; white-space: pre-wrap; word-break: break-word; font: 13px/1.5 ui-monospace, monospace; }
+  .ok { color: #4ade80; }
+  .bad { color: #f87171; }
+</style>
+</head>
+<body>
+<h1>Извлечение ПЗУ</h1>
+<p>Страница читает файл рядом, вырезает таблицы ПЗУ как текст (без перепечатки) и отдаёт готовый <b>rom.js</b>. Ничего не отправляет наружу — всё считается на телефоне.</p>
+
+<label for="путь">Путь к файлу</label>
+<input id="путь" value="../emulator.html">
+<button id="собрать">Собрать</button>
+<button id="скачать" disabled>Скачать rom.js</button>
+<pre id="вывод">Жду нажатия.</pre>
+
+<script src="../rom.js"></script>
+<script>
+(function () {
+  "use strict";
+  var поле = document.getElementById("путь");
+  var вывод = document.getElementById("вывод");
+  var кнопкаСбор = document.getElementById("собрать");
+  var кнопкаФайл = document.getElementById("скачать");
+  var готовый = null;
+
+  function писать(текст, класс) {
+    вывод.textContent = текст;
+    вывод.className = класс || "";
+  }
+
+  кнопкаСбор.addEventListener("click", async function () {
+    кнопкаСбор.disabled = true;
+    кнопкаФайл.disabled = true;
+    готовый = null;
+    писать("Читаю " + поле.value + " …");
+
+    try {
+      var ответ = await fetch(поле.value, { cache: "no-store" });
+      if (!ответ.ok) throw new Error("HTTP " + ответ.status);
+      var текст = await ответ.text();
+      писать("Прочитано " + текст.length + " символов. Ищу таблицы …");
+
+      var итог = MK61ROM_собрать(текст);
+      if (!итог.rom) {
+        писать("Не вышло: " + (итог.ошибка || "ПЗУ не найдено") +
+          (итог.таблицы && итог.таблицы.length ? "\nНайдены объявления:\n" + итог.таблицы.map(function (т) { return "  " + т.имя; }).join("\n") : ""), "bad");
+        return;
+      }
+
+      var строки = итог.сводка.map(function (с) { return "  " + с.имя + " — " + с.размер + " элементов"; });
+      var всего = итог.сводка.reduce(function (сумма, с) { return сумма + с.размер; }, 0);
+      писать("Готово.\n\n" + строки.join("\n") +
+        "\n\nВсего элементов: " + всего +
+        "\nРазмер rom.js: " + итог.текст.length + " символов", "ok");
+
+      готовый = итог.текст;
+      кнопкаФайл.disabled = false;
+    } catch (ошибка) {
+      писать("Ошибка: " + ошибка.message +
+        "\n\nЕсли файл открыт как file://, браузер не даёт читать соседние файлы. " +
+        "Открой страницу по http(s) — например, на GitHub Pages.", "bad");
+    } finally {
+      кнопкаСбор.disabled = false;
+    }
+  });
+
+  кнопкаФайл.addEventListener("click", function () {
+    if (!готовый) return;
+    var капля = new Blob([готовый], { type: "text/javascript;charset=utf-8" });
+    var ссылка = document.createElement("a");
+    ссылка.href = URL.createObjectURL(капля);
+    ссылка.download = "rom.js";
+    document.body.appendChild(ссылка);
+    ссылка.click();
+    setTimeout(function () {
+      URL.revokeObjectURL(ссылка.href);
+      ссылка.remove();
+    }, 2000);
+  });
+})();
+</script>
+</body>
+</html>
